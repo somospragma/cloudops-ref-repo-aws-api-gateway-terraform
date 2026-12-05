@@ -305,4 +305,32 @@ locals {
     [for k, v in local.api_resources : k if v.logs.enabled][0],
     ""
   )
+
+  # ========================================================================
+  # 14. AJUSTE DE CUENTA DE API GATEWAY (opcional, ver var.api_gateway_account)
+  # ========================================================================
+  # Rol de CloudWatch creado por el módulo: solo si se gestiona el ajuste de cuenta, se crea el rol
+  # (create_role) y hay logs habilitados (condición original). Solo depende de booleanos conocidos en
+  # el plan, nunca del valor de cloudwatch_role_arn.
+  manage_account_role = var.api_gateway_account.create && var.api_gateway_account.create_role && local.first_api_with_logs != ""
+
+  # aws_api_gateway_account: con create = true se gestiona cuando hay logs habilitados (condición
+  # original) o cuando se pidió un rol existente (si se pide un rol explícito, no se descarta).
+  manage_account = var.api_gateway_account.create && (local.first_api_with_logs != "" || !var.api_gateway_account.create_role)
+
+  # ========================================================================
+  # 15. METHOD SETTINGS (opcional; vacío si ninguna API define method_settings)
+  # ========================================================================
+  # La clave final es "{api}:{ajuste}". Si dos combinaciones coincidieran, Terraform falla con
+  # "Duplicate object key" en vez de descartar una en silencio.
+  method_settings_map = {
+    for item in flatten([
+      for api_key, api in var.api_config : [
+        for ms_key, ms in api.method_settings : merge(ms, {
+          api_key = api_key
+          ms_key  = ms_key
+        })
+      ]
+    ]) : "${item.api_key}:${item.ms_key}" => item
+  }
 }

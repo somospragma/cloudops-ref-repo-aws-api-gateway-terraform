@@ -173,6 +173,21 @@ variable "api_config" {
       enabled         = optional(bool, false)
       policy_document = optional(string, "") # JSON policy personalizado (si vacío y enabled=true, usa policy permisivo por defecto)
     }), { enabled = false, policy_document = "" })
+
+    # ========== METHOD SETTINGS (opcional) ==========
+    # Clave: nombre libre del ajuste. Cada entrada crea un aws_api_gateway_method_settings sobre el stage.
+    # method_path: "*/*" (todos los métodos) o "{recurso}/{MÉTODO}", por ejemplo "orders/GET".
+    # Un ajuste para un método concreto podría no heredar los valores de "*/*" (no verificado): repetí los que quieras conservar.
+    # Los atributos null no se envían, salvo throttling: si no se define, el provider envía -1 (sin límite a nivel de método).
+    # La caché por método no está soportada: el stage del módulo no crea un cache cluster.
+    method_settings = optional(map(object({
+      method_path                                = optional(string, "*/*")
+      metrics_enabled                            = optional(bool)
+      logging_level                              = optional(string) # OFF, ERROR, INFO
+      data_trace_enabled                         = optional(bool)
+      throttling_rate_limit                      = optional(number)
+      throttling_burst_limit                     = optional(number)
+    })), {})
   }))
 
   default = {}
@@ -214,5 +229,58 @@ variable "api_config" {
       ])
     ])
     error_message = "integration_type debe ser LAMBDA, VPC_LINK, MOCK o HTTP."
+  }
+
+  validation {
+    condition = alltrue([
+      for key, config in var.api_config :
+      length(distinct([for ms in values(config.method_settings) : ms.method_path])) == length(config.method_settings)
+    ])
+    error_message = "Dentro de cada API, cada entrada de method_settings debe tener un method_path distinto: dos ajustes sobre el mismo método se pisarían entre sí."
+  }
+}
+
+############################################################################
+# Ajuste de cuenta de API Gateway (rol de CloudWatch) - opcional
+############################################################################
+
+variable "api_gateway_account" {
+  description = <<-EOT
+    Ajuste de cuenta y región de API Gateway (aws_api_gateway_account), que fija el rol con el que
+    API Gateway escribe en CloudWatch Logs. Es un recurso ÚNICO por cuenta y región: si dos stacks lo
+    gestionan, se pisan entre sí. Con el provider aws >= 6.0, destruirlo deja la cuenta y región sin rol
+    de CloudWatch para TODAS las APIs (ver README antes de dejar de gestionarlo en un stack existente).
+
+    - create: true (por defecto) mantiene el comportamiento actual: el módulo gestiona el ajuste de
+      cuenta cuando alguna API tiene logs habilitados. false: el módulo no crea ni el ajuste de cuenta
+      ni su rol IAM (debe estar configurado en la cuenta y región por otro stack).
+    - create_role: true (por defecto): el módulo crea el rol IAM y su política. false: se usa el rol
+      existente de cloudwatch_role_arn (el módulo no crea rol ni política y gestiona el ajuste de cuenta
+      aunque ninguna API tenga logs). Es un booleano, y no el ARN, quien decide la creación: así el ARN
+      puede venir de un recurso creado en el mismo apply (desconocido en el plan).
+    - cloudwatch_role_arn: ARN del rol IAM existente. Obligatorio con create_role = false; no se admite
+      con create_role = true.
+  EOT
+  type = object({
+    create              = optional(bool, true)
+    create_role         = optional(bool, true)
+    cloudwatch_role_arn = optional(string)
+  })
+  default  = {}
+  nullable = false
+
+  validation {
+    condition     = var.api_gateway_account.create_role ? var.api_gateway_account.cloudwatch_role_arn == null : var.api_gateway_account.cloudwatch_role_arn != null
+    error_message = "api_gateway_account.cloudwatch_role_arn es obligatorio con create_role = false y no se admite con create_role = true."
+  }
+
+  validation {
+    condition     = var.api_gateway_account.create ? true : var.api_gateway_account.create_role
+    error_message = "api_gateway_account.create = false no admite create_role = false: el módulo no gestionaría el ajuste de cuenta y el rol se descartaría."
+  }
+
+  validation {
+    condition     = var.api_gateway_account.cloudwatch_role_arn == null ? true : can(regex("^arn:aws[a-z-]*:iam::[0-9]{12}:role/.+$", var.api_gateway_account.cloudwatch_role_arn))
+    error_message = "api_gateway_account.cloudwatch_role_arn debe ser el ARN de un rol IAM (arn:aws:iam::<cuenta>:role/<nombre>)."
   }
 }
