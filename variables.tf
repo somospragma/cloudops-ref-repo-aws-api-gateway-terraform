@@ -38,6 +38,12 @@ variable "region" {
   default     = "us-east-1"
 }
 
+variable "manage_account_cloudwatch_role" {
+  type        = bool
+  default     = true
+  description = "Si es false NO se crean el rol de CloudWatch ni aws_api_gateway_account (recurso único por cuenta/región). Con false la cuenta ya debe tener configurado el rol de CloudWatch si se usan access logs o logging_level distinto de OFF."
+}
+
 ############################################################################
 # Variable de Configuración Principal - API Gateway (PC-IAC-002, PC-IAC-010)
 ############################################################################
@@ -70,8 +76,24 @@ variable "api_config" {
 
   type = map(object({
     # Generales
-    description                  = optional(string, "API Gateway REST API")
-    endpoint_type                = optional(string, "REGIONAL")
+    description   = optional(string, "API Gateway REST API")
+    endpoint_type = optional(string, "REGIONAL")
+    # OPCIONAL: nombre exacto del REST API (permite adoptar APIs existentes sin recrearlas).
+    # Si es null se usa "{client}-{project}-{environment}-api-{key}".
+    name_override = optional(string, null)
+    # OPCIONAL: política TLS del endpoint execute-api por defecto (ej. "SecurityPolicy_TLS13_1_2_PFS_PQ_2025_09").
+    # Si empieza por "SecurityPolicy_" se requiere endpoint_access_mode.
+    security_policy = optional(string, null)
+    # OPCIONAL: BASIC | STRICT. Solo aplica con security_policy "SecurityPolicy_*".
+    endpoint_access_mode = optional(string, null)
+    # OPCIONAL: ajustes de método por method_path ("*/*" o "recurso/METODO", ej. "accounts/GET").
+    method_settings = optional(map(object({
+      throttling_rate_limit  = optional(number)
+      throttling_burst_limit = optional(number)
+      metrics_enabled        = optional(bool)
+      logging_level          = optional(string) # OFF | ERROR | INFO
+      data_trace_enabled     = optional(bool)
+    })), {})
     stage_name                   = optional(string, "v1")
     disable_execute_api_endpoint = optional(bool, false)
     minimum_compression_size     = optional(number, -1)
@@ -99,9 +121,11 @@ variable "api_config" {
       integration_type = string # LAMBDA, VPC_LINK, MOCK, HTTP
 
       # Autenticación por ruta (CLAVE: permite API Key + Cognito)
-      authorization    = optional(string, "NONE") # NONE, COGNITO_USER_POOLS, CUSTOM, AWS_IAM
-      authorizer_key   = optional(string, "")     # Key del authorizer en authorizers map
-      api_key_required = optional(bool, false)
+      authorization  = optional(string, "NONE") # NONE, COGNITO_USER_POOLS, CUSTOM, AWS_IAM
+      authorizer_key = optional(string, "")     # Key del authorizer en authorizers map
+      # OAuth scopes exigidos por el método. Solo se aplican con authorization = COGNITO_USER_POOLS.
+      authorization_scopes = optional(list(string), [])
+      api_key_required     = optional(bool, false)
 
       # Para LAMBDA - ARN de la función Lambda
       # NOTA: Los permisos Lambda se gestionan con el módulo separado
@@ -184,6 +208,58 @@ variable "api_config" {
       contains(["REGIONAL", "EDGE", "PRIVATE"], config.endpoint_type)
     ])
     error_message = "endpoint_type debe ser REGIONAL, EDGE o PRIVATE."
+  }
+
+  validation {
+    condition = alltrue([
+      for key, config in var.api_config :
+      config.name_override == null ? true : length(trimspace(config.name_override)) > 0
+    ])
+    error_message = "name_override no puede ser una cadena vacía o solo espacios."
+  }
+
+  validation {
+    condition = alltrue([
+      for key, config in var.api_config :
+      config.endpoint_type != "EDGE" || config.security_policy == null ? true : (!startswith(config.security_policy, "SecurityPolicy_") || endswith(config.security_policy, "_EDGE"))
+    ])
+    error_message = "Con endpoint_type EDGE, security_policy 'SecurityPolicy_*' debe terminar en '_EDGE' (ej. SecurityPolicy_TLS12_2018_EDGE)."
+  }
+
+  validation {
+    condition = alltrue(flatten([
+      for key, config in var.api_config : [
+        for path, ms in config.method_settings :
+        path == "*/*" || can(regex("^/?[^ ]+/(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|ANY|\\*)$", path))
+      ]
+    ]))
+    error_message = "method_settings: la key debe ser '*/*' o 'recurso/METODO' (METODO: GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS, ANY o *)."
+  }
+
+  validation {
+    condition = alltrue([
+      for key, config in var.api_config :
+      config.endpoint_access_mode == null ? true : contains(["BASIC", "STRICT"], config.endpoint_access_mode)
+    ])
+    error_message = "endpoint_access_mode debe ser BASIC o STRICT."
+  }
+
+  validation {
+    condition = alltrue([
+      for key, config in var.api_config :
+      config.security_policy == null ? true : (!startswith(config.security_policy, "SecurityPolicy_") || config.endpoint_access_mode != null)
+    ])
+    error_message = "endpoint_access_mode es requerido cuando security_policy empieza por 'SecurityPolicy_'."
+  }
+
+  validation {
+    condition = alltrue(flatten([
+      for key, config in var.api_config : [
+        for path, ms in config.method_settings :
+        ms.logging_level == null ? true : contains(["OFF", "ERROR", "INFO"], ms.logging_level)
+      ]
+    ]))
+    error_message = "method_settings.logging_level debe ser OFF, ERROR o INFO."
   }
 
   validation {

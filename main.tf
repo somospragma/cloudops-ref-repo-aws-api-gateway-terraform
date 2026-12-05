@@ -32,6 +32,9 @@ resource "aws_api_gateway_rest_api" "this" {
     vpc_endpoint_ids = each.value.endpoint_type == "PRIVATE" ? each.value.vpc_endpoint_ids : null
   }
 
+  security_policy      = each.value.security_policy
+  endpoint_access_mode = each.value.endpoint_access_mode
+
   disable_execute_api_endpoint = each.value.disable_execute_api_endpoint
   minimum_compression_size     = each.value.minimum_compression_size >= 0 ? each.value.minimum_compression_size : null
   binary_media_types           = length(each.value.binary_media_types) > 0 ? each.value.binary_media_types : null
@@ -149,6 +152,9 @@ resource "aws_api_gateway_method" "this" {
     aws_api_gateway_authorizer.this["${each.value.api_key}:${each.value.authorizer_key}"].id
   ) : null
   api_key_required = each.value.api_key_required
+
+  # Los scopes solo tienen efecto con COGNITO_USER_POOLS.
+  authorization_scopes = each.value.authorization == "COGNITO_USER_POOLS" && length(each.value.authorization_scopes) > 0 ? each.value.authorization_scopes : null
 
   request_parameters = length(each.value.request_parameters) > 0 ? each.value.request_parameters : null
 
@@ -367,9 +373,21 @@ resource "aws_api_gateway_deployment" "this" {
       [for k, v in aws_api_gateway_resource.level_2 : v.id if startswith(k, "${each.key}:")],
       [for k, v in aws_api_gateway_resource.level_3 : v.id if startswith(k, "${each.key}:")],
       [for k, v in aws_api_gateway_resource.level_4 : v.id if startswith(k, "${each.key}:")],
-      [for k, v in aws_api_gateway_method.this : v.id if startswith(k, "${each.key}:")],
-      [for k, v in aws_api_gateway_integration.this : v.id if startswith(k, "${each.key}:")],
-      [for k, v in aws_api_gateway_authorizer.this : v.id if startswith(k, "${each.key}:")],
+      # Atributos (no solo IDs) de métodos e integraciones: un cambio de autorización, scopes,
+      # URI, request_parameters, etc. dispara un nuevo deployment.
+      [for k, v in aws_api_gateway_method.this : [
+        v.id, v.http_method, v.authorization, v.authorizer_id, v.api_key_required,
+        v.authorization_scopes, v.request_parameters
+      ] if startswith(k, "${each.key}:")],
+      [for k, v in aws_api_gateway_integration.this : [
+        v.id, v.type, v.uri, v.integration_http_method, v.connection_type, v.connection_id,
+        v.request_parameters, v.request_templates, v.timeout_milliseconds
+      ] if startswith(k, "${each.key}:")],
+      [for k, v in aws_api_gateway_method.cors : v.id if startswith(k, "${each.key}:")],
+      [for k, v in aws_api_gateway_integration_response.cors : [v.id, v.response_parameters] if startswith(k, "${each.key}:")],
+      [for k, v in aws_api_gateway_authorizer.this : [
+        v.id, v.type, v.provider_arns, v.authorizer_uri, v.identity_source
+      ] if startswith(k, "${each.key}:")],
     ]))
   }
 
@@ -393,7 +411,7 @@ resource "aws_api_gateway_deployment" "this" {
 # ========================================================================
 resource "aws_iam_role" "api_gateway_cloudwatch" {
   provider = aws.project
-  count    = local.first_api_with_logs != "" ? 1 : 0
+  count    = var.manage_account_cloudwatch_role && local.first_api_with_logs != "" ? 1 : 0
 
   name = "${local.governance_prefix}-role-apigateway-cloudwatch-${local.first_api_with_logs}"
 
@@ -418,7 +436,7 @@ resource "aws_iam_role" "api_gateway_cloudwatch" {
 
 resource "aws_iam_role_policy" "api_gateway_cloudwatch" {
   provider = aws.project
-  count    = local.first_api_with_logs != "" ? 1 : 0
+  count    = var.manage_account_cloudwatch_role && local.first_api_with_logs != "" ? 1 : 0
 
   name = "${local.governance_prefix}-policy-apigateway-cloudwatch-${local.first_api_with_logs}"
   role = aws_iam_role.api_gateway_cloudwatch[0].id
@@ -445,7 +463,7 @@ resource "aws_iam_role_policy" "api_gateway_cloudwatch" {
 
 resource "aws_api_gateway_account" "this" {
   provider = aws.project
-  count    = local.first_api_with_logs != "" ? 1 : 0
+  count    = var.manage_account_cloudwatch_role && local.first_api_with_logs != "" ? 1 : 0
 
   cloudwatch_role_arn = aws_iam_role.api_gateway_cloudwatch[0].arn
 
@@ -497,6 +515,28 @@ resource "aws_api_gateway_stage" "this" {
     aws_cloudwatch_log_group.api_gateway,
     aws_api_gateway_account.this
   ]
+}
+
+# ========================================================================
+# METHOD SETTINGS (Opcional) - throttling, métricas y logging por method_path
+# ========================================================================
+resource "aws_api_gateway_method_settings" "this" {
+  provider = aws.project
+  for_each = local.method_settings_map
+
+  rest_api_id = aws_api_gateway_rest_api.this[each.value.api_key].id
+  stage_name  = aws_api_gateway_stage.this[each.value.api_key].stage_name
+  method_path = each.value.method_path
+
+  settings {
+    throttling_rate_limit  = each.value.throttling_rate_limit
+    throttling_burst_limit = each.value.throttling_burst_limit
+    metrics_enabled        = each.value.metrics_enabled
+    logging_level          = each.value.logging_level
+    data_trace_enabled     = each.value.data_trace_enabled
+  }
+
+  depends_on = [aws_api_gateway_account.this]
 }
 
 # ========================================================================

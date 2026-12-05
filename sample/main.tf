@@ -14,6 +14,9 @@ module "api_gateway" {
   project     = var.project
   environment = var.environment
 
+  # Opcional (default true). Con false la cuenta ya debe tener configurado el rol de CloudWatch de API Gateway.
+  # manage_account_cloudwatch_role = false
+
   # Configuración de APIs
   api_config = {
     # ====================================================================
@@ -22,6 +25,24 @@ module "api_gateway" {
     hub = {
       description = "API Hub con autenticación mixta"
       stage_name  = "v1"
+
+      # Opcionales (todos con default que preserva el comportamiento previo)
+      endpoint_type        = "EDGE"
+      name_override        = "${var.client}-${var.project}-${var.environment}-api-hub-legacy" # adopta una API existente
+      security_policy      = "SecurityPolicy_TLS12_2018_EDGE"                                 # EDGE exige sufijo _EDGE
+      endpoint_access_mode = "BASIC"
+
+      method_settings = {
+        "*/*" = {
+          throttling_rate_limit  = 100
+          throttling_burst_limit = 50
+          metrics_enabled        = true
+          logging_level          = "ERROR"
+        }
+        "accounts/GET" = {
+          throttling_rate_limit = 20
+        }
+      }
 
       # Authorizers
       authorizers = {
@@ -59,6 +80,9 @@ module "api_gateway" {
           api_key_required = true
           authorization    = "COGNITO_USER_POOLS"
           authorizer_key   = "cognito"
+
+          # Scopes OAuth exigidos (solo COGNITO_USER_POOLS)
+          authorization_scopes = ["accounts/read"]
         }
 
         # API Key + Cognito - para sync

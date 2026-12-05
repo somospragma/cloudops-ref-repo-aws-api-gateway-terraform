@@ -14,13 +14,18 @@ locals {
   api_resources = {
     for key, config in var.api_config : key => {
       # Nombres (PC-IAC-003)
-      name        = "${local.governance_prefix}-api-${key}"
+      name        = config.name_override != null ? config.name_override : "${local.governance_prefix}-api-${key}"
       description = config.description
 
       # Endpoint
       endpoint_type                = config.endpoint_type
       vpc_endpoint_ids             = config.vpc_endpoint_ids
       disable_execute_api_endpoint = config.disable_execute_api_endpoint
+      security_policy              = config.security_policy
+      endpoint_access_mode         = config.endpoint_access_mode
+
+      # Method settings
+      method_settings = config.method_settings
 
       # Stage
       stage_name           = config.stage_name
@@ -103,6 +108,8 @@ locals {
         request_parameters = route.request_parameters
         cors_enabled       = route.cors_enabled
         cors_config        = api.cors
+
+        authorization_scopes = route.authorization_scopes
       }
     ]
   ])
@@ -137,6 +144,7 @@ locals {
         http_url                = route.http_url
         http_method_integration = route.http_method
         request_parameters      = route.request_parameters
+        authorization_scopes    = route.authorization_scopes
         # Calcular depth del path para lookup de recursos
         path_depth = length(split("/", trimprefix(route.route_path, "/"))) - 1
       }
@@ -301,8 +309,22 @@ locals {
   # ========================================================================
   # Obtener la primera key de las APIs que tienen logs habilitados (para el nombre del rol)
   # Esto evita conflictos entre diferentes proyectos Terraform que usen este módulo
+  # El flag var.manage_account_cloudwatch_role NO afecta este cálculo (se aplica en el count de los recursos)
+  # para no renombrar el rol existente.
   first_api_with_logs = try(
     [for k, v in local.api_resources : k if v.logs.enabled][0],
     ""
   )
+
+  # ========================================================================
+  # 14. METHOD SETTINGS (por API y method_path)
+  # ========================================================================
+  method_settings_map = merge([
+    for api_key, api in local.api_resources : {
+      for method_path, settings in api.method_settings : "${api_key}:${trimprefix(method_path, "/")}" => merge(settings, {
+        api_key     = api_key
+        method_path = trimprefix(method_path, "/")
+      })
+    }
+  ]...)
 }

@@ -2,6 +2,10 @@
 
 Módulo de Terraform para crear API Gateway REST APIs usando recursos nativos de Terraform (sin OpenAPI).
 
+## Requisitos y versión
+
+> **BREAKING CHANGE (versión propuesta: v2.0.0)**: el módulo requiere Terraform `>= 1.5.0` y el provider AWS `>= 6.53.0` (antes `>= 5.0.0`), necesario para `security_policy` / `endpoint_access_mode`. Para actualizar: subir el provider (`terraform init -upgrade`) y la versión de Terraform antes de adoptar esta versión. Ver `CHANGELOG.md`.
+
 ## Características Principales
 
 - ✅ **Terraform Nativo**: Usa recursos individuales (`aws_api_gateway_method`, `aws_api_gateway_integration`) en lugar de OpenAPI body
@@ -144,6 +148,12 @@ api_config = {
 ```
 
 > **Nota**: El módulo crea automáticamente el IAM Role necesario para que API Gateway pueda escribir en CloudWatch Logs (`aws_api_gateway_account`).
+>
+> `manage_account_cloudwatch_role` (variable a nivel de módulo, default `true`): con `false` no se crean el rol, la policy ni `aws_api_gateway_account` (recurso único por cuenta/región). Con `false` la cuenta ya debe tener configurado el rol de CloudWatch si se usan access logs o `logging_level` distinto de `OFF`.
+>
+> **Log groups**: el log group de access logs `API-Gateway-Execution-Logs_{id}/{stage}` coincide con el de execution logs de API Gateway; si `logging_level` (en `method_settings`) es distinto de `OFF`, ambos tipos de log se mezclan en el mismo grupo.
+>
+> **Redeploy**: el trigger de redeploy del stage incluye atributos de métodos, integraciones y authorizers, pero NO `method_response`, `integration_response` ni `gateway_response`; cambios solo en esos recursos no disparan un nuevo deployment.
 
 ### WAF Integration
 
@@ -323,12 +333,22 @@ api_config = {
 | `environment` | Ambiente: dev, qa, stg, pdn, prod | string |
 | `region` | Región AWS | string |
 
+### Módulo
+
+| Variable | Descripción | Tipo | Default |
+|----------|-------------|------|---------|
+| `manage_account_cloudwatch_role` | Con `false` no crea el rol de CloudWatch ni `aws_api_gateway_account` (recurso único por cuenta/región). La cuenta ya debe tener el rol configurado si se usan access logs o `logging_level` != OFF | bool | true |
+
 ### api_config
 
 | Atributo | Descripción | Tipo | Default |
 |----------|-------------|------|---------|
 | `description` | Descripción de la API | string | "API Gateway REST API" |
 | `endpoint_type` | REGIONAL, EDGE, PRIVATE | string | "REGIONAL" |
+| `name_override` | Nombre exacto del REST API (si null: `{client}-{project}-{environment}-api-{key}`) | string | null |
+| `security_policy` | Política TLS del endpoint execute-api (requiere provider >= 6.53.0; con EDGE debe terminar en `_EDGE`) | string | null |
+| `endpoint_access_mode` | BASIC o STRICT; requerido si `security_policy` empieza por `SecurityPolicy_` | string | null |
+| `method_settings` | Mapa `method_path` (`*/*`, `recurso/METODO`; el `/` inicial es opcional) => `throttling_rate_limit`, `throttling_burst_limit`, `metrics_enabled`, `logging_level` (OFF/ERROR/INFO), `data_trace_enabled` | map(object) | {} |
 | `stage_name` | Nombre del stage | string | "v1" |
 | `xray_tracing_enabled` | Habilitar X-Ray | bool | false |
 | `authorizers` | Mapa de authorizers (Cognito/Lambda) | map | {} |
@@ -364,6 +384,7 @@ api_config = {
 | `integration_type` | LAMBDA, VPC_LINK, MOCK, HTTP | string | (requerido) |
 | `authorization` | NONE, COGNITO_USER_POOLS, CUSTOM, AWS_IAM | string | "NONE" |
 | `authorizer_key` | Key del authorizer en el mapa | string | "" |
+| `authorization_scopes` | Scopes OAuth del método (solo efectivo con `COGNITO_USER_POOLS`) | list(string) | [] |
 | `api_key_required` | Requiere API Key | bool | false |
 | `lambda_arn` | ARN de Lambda (si LAMBDA) | string | "" |
 | `backend_url` | URL backend (si VPC_LINK/HTTP) | string | "" |
