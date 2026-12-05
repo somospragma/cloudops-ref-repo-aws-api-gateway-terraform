@@ -5,6 +5,26 @@ Todos los cambios notables en este módulo serán documentados en este archivo.
 El formato está basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+Versión propuesta: 1.1.0 (minor, funcionalidad nueva opcional).
+
+### Added
+- **`api_gateway_account`** (`object`, default `{}`) con `create` (`bool`, default `true`), `create_role`
+  (`bool`, default `true`) y `cloudwatch_role_arn` (`string`, default `null`): permite no gestionar el recurso
+  `aws_api_gateway_account` (singleton por cuenta y región) o usar un rol de CloudWatch existente en lugar de
+  crear uno. La creación del rol depende de `create_role` (conocido en el plan), no del valor del ARN, por lo que
+  el ARN puede venir de un recurso creado en el mismo apply. Se rechazan combinaciones inconsistentes y los ARN
+  que no sean de un rol IAM.
+- Pruebas con `terraform test` y `mock_provider` en `tests/` (retrocompatibilidad y funcionalidad nueva).
+
+### Compatibilidad
+- Retrocompatible: con el valor por defecto el módulo genera los mismos recursos (`aws_iam_role.api_gateway_cloudwatch[0]`,
+  `aws_iam_role_policy.api_gateway_cloudwatch[0]`, `aws_api_gateway_account.this[0]`), nombres físicos y atributos que `v1.0.0`.
+  No cambian `required_version` ni las versiones mínimas de los providers.
+- Pasar un stack existente a `create = false` destruye el ajuste de cuenta y el rol del módulo; con el provider
+  aws >= 6.0 eso deja la cuenta y región sin rol de CloudWatch para todas las APIs. Ver el procedimiento seguro en el README.
+
 ## [1.0.0] - 2025-05-19
 
 ### Added

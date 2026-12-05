@@ -145,6 +145,44 @@ api_config = {
 
 > **Nota**: El módulo crea automáticamente el IAM Role necesario para que API Gateway pueda escribir en CloudWatch Logs (`aws_api_gateway_account`).
 
+#### Ajuste de cuenta compartido (opcional)
+
+`aws_api_gateway_account` es un ajuste **único por cuenta y región**: si dos stacks de Terraform lo gestionan, se pisan entre sí. La variable `api_gateway_account` permite no gestionarlo o usar un rol existente:
+
+```hcl
+# Usar un rol de CloudWatch existente (el módulo no crea rol ni política)
+api_gateway_account = {
+  create_role         = false
+  cloudwatch_role_arn = "arn:aws:iam::123456789012:role/shared-apigw-cloudwatch"
+}
+
+# No gestionar el ajuste de cuenta (ya está configurado por otro stack)
+api_gateway_account = {
+  create = false
+}
+```
+
+> **ADVERTENCIA: dejar de gestionar el ajuste en un stack que ya lo tiene.** Con el provider `aws >= 6.0`, destruir `aws_api_gateway_account` hace un `UpdateAccount` que pone `cloudwatchRoleArn` en `null`: la cuenta y región quedan **sin rol de CloudWatch para TODAS las APIs** (incluidas las de otros stacks). Con `aws 5.x` solo se quita del estado (`DeleteWithoutTimeout: NoopContext` en v5.0.0), salvo `reset_on_delete = true` en v5.100.0. Verificado leyendo `account.go` del provider (v5.0.0, v5.100.0, v6.0.0 y v6.75.0), no contra AWS. Además, pasar un stack existente a `create = false` destruye también el rol IAM y la política que creó el módulo, y el ajuste de cuenta podría estar apuntando a ese rol.
+>
+> Procedimiento seguro: antes de aplicar el cambio, sacá el recurso del estado **sin destruirlo**, en el root que llama al módulo.
+>
+> ```hcl
+> # Terraform >= 1.7
+> removed {
+>   from = module.api_gateway.aws_api_gateway_account.this[0]
+>   lifecycle {
+>     destroy = false
+>   }
+> }
+> ```
+>
+> Con Terraform < 1.7: `terraform state rm 'module.api_gateway.aws_api_gateway_account.this[0]'`. Verificá antes a qué rol apunta el ajuste (`aws apigateway get-account`) y cuál de los stacks lo gestionará de ahí en adelante.
+
+- Con el valor por defecto (`{}`) el comportamiento no cambia: el módulo crea el rol, su política y el ajuste de cuenta cuando alguna API tiene `logs.enabled = true`.
+- Con `create_role = false` y `cloudwatch_role_arn` el módulo no crea el rol IAM ni su política, y el ajuste de cuenta usa ese ARN. **Ese stack pasa a ser el dueño del singleton** (se configura aunque ninguna API tenga logs habilitados). Un booleano, y no el ARN, decide la creación del rol: así el ARN puede venir de un recurso creado en el mismo apply.
+- Con `create = false` el módulo no crea ni el ajuste de cuenta ni el rol. Si hay APIs con logs, el rol de CloudWatch debe estar configurado en la cuenta y región, o la creación del stage falla.
+- Se rechazan: `create_role = false` sin ARN, `create_role = true` con ARN, `create = false` con `create_role = false`, y un ARN que no sea de un rol IAM.
+
 ### WAF Integration
 
 ```hcl
@@ -322,6 +360,14 @@ api_config = {
 | `project` | Nombre del proyecto (máx 15 chars) | string |
 | `environment` | Ambiente: dev, qa, stg, pdn, prod | string |
 | `region` | Región AWS | string |
+
+### api_gateway_account (opcional)
+
+| Atributo | Descripción | Tipo | Default |
+|----------|-------------|------|---------|
+| `create` | Gestionar `aws_api_gateway_account` y su rol IAM | bool | true |
+| `create_role` | Crear el rol IAM y su política. `false`: usar `cloudwatch_role_arn` | bool | true |
+| `cloudwatch_role_arn` | ARN del rol existente. Obligatorio con `create_role = false`; no se admite con `create_role = true` | string | null |
 
 ### api_config
 

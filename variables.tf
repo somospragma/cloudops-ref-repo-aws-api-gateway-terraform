@@ -216,3 +216,48 @@ variable "api_config" {
     error_message = "integration_type debe ser LAMBDA, VPC_LINK, MOCK o HTTP."
   }
 }
+
+############################################################################
+# Ajuste de cuenta de API Gateway (rol de CloudWatch) - opcional
+############################################################################
+
+variable "api_gateway_account" {
+  description = <<-EOT
+    Ajuste de cuenta y región de API Gateway (aws_api_gateway_account), que fija el rol con el que
+    API Gateway escribe en CloudWatch Logs. Es un recurso ÚNICO por cuenta y región: si dos stacks lo
+    gestionan, se pisan entre sí. Con el provider aws >= 6.0, destruirlo deja la cuenta y región sin rol
+    de CloudWatch para TODAS las APIs (ver README antes de dejar de gestionarlo en un stack existente).
+
+    - create: true (por defecto) mantiene el comportamiento actual: el módulo gestiona el ajuste de
+      cuenta cuando alguna API tiene logs habilitados. false: el módulo no crea ni el ajuste de cuenta
+      ni su rol IAM (debe estar configurado en la cuenta y región por otro stack).
+    - create_role: true (por defecto): el módulo crea el rol IAM y su política. false: se usa el rol
+      existente de cloudwatch_role_arn (el módulo no crea rol ni política y gestiona el ajuste de cuenta
+      aunque ninguna API tenga logs). Es un booleano, y no el ARN, quien decide la creación: así el ARN
+      puede venir de un recurso creado en el mismo apply (desconocido en el plan).
+    - cloudwatch_role_arn: ARN del rol IAM existente. Obligatorio con create_role = false; no se admite
+      con create_role = true.
+  EOT
+  type = object({
+    create              = optional(bool, true)
+    create_role         = optional(bool, true)
+    cloudwatch_role_arn = optional(string)
+  })
+  default  = {}
+  nullable = false
+
+  validation {
+    condition     = var.api_gateway_account.create_role ? var.api_gateway_account.cloudwatch_role_arn == null : var.api_gateway_account.cloudwatch_role_arn != null
+    error_message = "api_gateway_account.cloudwatch_role_arn es obligatorio con create_role = false y no se admite con create_role = true."
+  }
+
+  validation {
+    condition     = var.api_gateway_account.create ? true : var.api_gateway_account.create_role
+    error_message = "api_gateway_account.create = false no admite create_role = false: el módulo no gestionaría el ajuste de cuenta y el rol se descartaría."
+  }
+
+  validation {
+    condition     = var.api_gateway_account.cloudwatch_role_arn == null ? true : can(regex("^arn:aws[a-z-]*:iam::[0-9]{12}:role/.+$", var.api_gateway_account.cloudwatch_role_arn))
+    error_message = "api_gateway_account.cloudwatch_role_arn debe ser el ARN de un rol IAM (arn:aws:iam::<cuenta>:role/<nombre>)."
+  }
+}

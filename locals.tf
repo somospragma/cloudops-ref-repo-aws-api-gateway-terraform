@@ -305,4 +305,16 @@ locals {
     [for k, v in local.api_resources : k if v.logs.enabled][0],
     ""
   )
+
+  # ========================================================================
+  # 14. AJUSTE DE CUENTA DE API GATEWAY (opcional, ver var.api_gateway_account)
+  # ========================================================================
+  # Rol de CloudWatch creado por el módulo: solo si se gestiona el ajuste de cuenta, se crea el rol
+  # (create_role) y hay logs habilitados (condición original). Solo depende de booleanos conocidos en
+  # el plan, nunca del valor de cloudwatch_role_arn.
+  manage_account_role = var.api_gateway_account.create && var.api_gateway_account.create_role && local.first_api_with_logs != ""
+
+  # aws_api_gateway_account: con create = true se gestiona cuando hay logs habilitados (condición
+  # original) o cuando se pidió un rol existente (si se pide un rol explícito, no se descarta).
+  manage_account = var.api_gateway_account.create && (local.first_api_with_logs != "" || !var.api_gateway_account.create_role)
 }

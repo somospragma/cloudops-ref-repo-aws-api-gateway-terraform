@@ -391,9 +391,12 @@ resource "aws_api_gateway_deployment" "this" {
 # El nombre incluye el identificador de la primera API para evitar conflictos
 # entre diferentes proyectos Terraform que usen este módulo.
 # ========================================================================
+# OPCIONAL: con 'api_gateway_account' se puede no gestionar este recurso (create = false),
+# o usar un rol existente (create_role = false + cloudwatch_role_arn) en vez de crear uno. aws_api_gateway_account
+# es un ajuste único por cuenta y región: si dos stacks lo gestionan, se pisan.
 resource "aws_iam_role" "api_gateway_cloudwatch" {
   provider = aws.project
-  count    = local.first_api_with_logs != "" ? 1 : 0
+  count    = local.manage_account_role ? 1 : 0
 
   name = "${local.governance_prefix}-role-apigateway-cloudwatch-${local.first_api_with_logs}"
 
@@ -418,7 +421,7 @@ resource "aws_iam_role" "api_gateway_cloudwatch" {
 
 resource "aws_iam_role_policy" "api_gateway_cloudwatch" {
   provider = aws.project
-  count    = local.first_api_with_logs != "" ? 1 : 0
+  count    = local.manage_account_role ? 1 : 0
 
   name = "${local.governance_prefix}-policy-apigateway-cloudwatch-${local.first_api_with_logs}"
   role = aws_iam_role.api_gateway_cloudwatch[0].id
@@ -445,9 +448,9 @@ resource "aws_iam_role_policy" "api_gateway_cloudwatch" {
 
 resource "aws_api_gateway_account" "this" {
   provider = aws.project
-  count    = local.first_api_with_logs != "" ? 1 : 0
+  count    = local.manage_account ? 1 : 0
 
-  cloudwatch_role_arn = aws_iam_role.api_gateway_cloudwatch[0].arn
+  cloudwatch_role_arn = var.api_gateway_account.create_role ? aws_iam_role.api_gateway_cloudwatch[0].arn : var.api_gateway_account.cloudwatch_role_arn
 
   depends_on = [aws_iam_role_policy.api_gateway_cloudwatch]
 }
