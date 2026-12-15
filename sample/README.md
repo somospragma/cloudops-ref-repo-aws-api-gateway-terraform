@@ -1,60 +1,32 @@
-# Ejemplo de Uso del Módulo API Gateway
+# Ejemplo: REST API con VPC link V2 hacia un ALB privado
 
-Este ejemplo demuestra cómo usar el módulo de API Gateway con:
-- API Key + Cognito en el mismo endpoint
-- Múltiples rutas con diferentes configuraciones de autenticación
-- Usage Plans con throttling y quotas
+Despliega una REST API regional con dos rutas:
 
-## Requisitos Previos
+| Ruta | Integración | Autenticación |
+|---|---|---|
+| `GET /health` | MOCK (`{"status":"ok"}`), sin backend | API key + firma IAM |
+| `ANY /api/{proxy+}` | VPC link V2 → ALB interno; el sub-path se reenvía tal cual | API key + firma IAM |
 
-1. Cognito User Pool existente
-2. Lambda Functions existentes (auth, sync, webhook)
-3. Rol IAM para despliegue
+El módulo crea el VPC link V2 y su security group de salida hacia las subredes del ALB.
 
-## Configuración de Seguridad por Endpoint
-
-| Endpoint | API Key | Cognito | Descripción |
-|----------|---------|---------|-------------|
-| `/auth/login` | ✅ | ❌ | Login sin token Cognito |
-| `/auth/refresh` | ✅ | ❌ | Refresh sin token Cognito |
-| `/health` | ✅ | ❌ | Health check público |
-| `/webhook/github` | ✅ | ❌ | Webhook externo |
-| `/accounts` | ✅ | ✅ | Requiere ambos |
-| `/sync` | ✅ | ✅ | Requiere ambos |
-| `/taxonomy` | ✅ | ✅ | Requiere ambos |
-| `/config` | ✅ | ✅ | Requiere ambos |
+## Requisitos previos (los entrega otra IaC)
+- VPC con subredes privadas para el VPC link (`vpc_link_subnet_ids`).
+- ALB interno con un listener HTTP en el puerto 80 (`alb_arn`, `alb_cidr_blocks`).
+- El security group del ALB debe admitir entrada en el puerto 80 desde el security group del VPC link
+  (output `vpc_link_v2_security_group_ids`).
 
 ## Uso
-
-1. Configurar las variables en `terraform.tfvars`
-2. Inicializar Terraform:
-   ```bash
-   terraform init
-   ```
-3. Planificar:
-   ```bash
-   terraform plan
-   ```
-4. Aplicar:
-   ```bash
-   terraform apply
-   ```
-
-## Outputs
-
-- `api_invoke_url`: URL base de la API
-- `api_key_value`: Valor de la API Key (sensible)
-- `authorizer_id`: ID del authorizer Cognito
-
-## Ejemplo de Llamada
-
 ```bash
-# Endpoint solo con API Key
-curl -H "x-api-key: YOUR_API_KEY" \
-  https://xxx.execute-api.us-east-1.amazonaws.com/v1/health
+cp terraform.tfvars.example terraform.tfvars   # el .gitignore excluye *.tfvars
+terraform init
+terraform plan  -var profile=<profile>
+terraform apply -var profile=<profile>
+```
+`terraform.tfvars.example` trae valores ficticios: reemplaza cuenta, VPC, subredes, ALB y `backend_url`.
 
-# Endpoint con API Key + Cognito
-curl -H "x-api-key: YOUR_API_KEY" \
-     -H "Authorization: Bearer YOUR_COGNITO_TOKEN" \
-  https://xxx.execute-api.us-east-1.amazonaws.com/v1/accounts
+## Prueba
+```bash
+KEY=$(aws apigateway get-api-key --api-key <api_key_id> --include-value --query value --output text)
+curl --aws-sigv4 "aws:amz:us-east-1:execute-api" --user "$AWS_ACCESS_KEY_ID:$AWS_SECRET_ACCESS_KEY" \
+  -H "x-amz-security-token: $AWS_SESSION_TOKEN" -H "x-api-key: $KEY" <invoke_url>/api/cualquier/ruta
 ```

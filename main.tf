@@ -4,15 +4,42 @@
 ############################################################################
 
 # ========================================================================
-# VPC LINK (Opcional)
+# VPC LINK V2 (Opcional) — integración privada con un ALB o NLB de la VPC
 # ========================================================================
-resource "aws_api_gateway_vpc_link" "this" {
+# Security group del VPC link: solo salida, hacia los balanceadores (egress_cidr_blocks y egress_ports).
+# El security group del ALB debe admitir entrada desde este security group (output vpc_link_v2_security_group_ids).
+resource "aws_security_group" "vpc_link_v2" {
   provider = aws.project
-  for_each = local.vpc_links_to_create
+  for_each = local.vpc_link_v2_security_groups
 
   name        = each.value.name
-  description = "VPC Link for API Gateway"
-  target_arns = [each.value.target_arn]
+  description = "VPC link V2 de API Gateway: salida hacia los balanceadores privados"
+  vpc_id      = each.value.vpc_id
+
+  tags = each.value.tags
+}
+
+resource "aws_vpc_security_group_egress_rule" "vpc_link_v2" {
+  provider = aws.project
+  for_each = local.vpc_link_v2_egress_rules
+
+  security_group_id = aws_security_group.vpc_link_v2[each.value.api_key].id
+  ip_protocol       = "tcp"
+  from_port         = each.value.port
+  to_port           = each.value.port
+  cidr_ipv4         = each.value.cidr
+  description       = "Salida del VPC link V2 hacia los balanceadores (${each.value.cidr}:${each.value.port})"
+}
+
+resource "aws_apigatewayv2_vpc_link" "this" {
+  provider = aws.project
+  for_each = local.vpc_links_v2_to_create
+
+  name       = each.value.name
+  subnet_ids = each.value.subnet_ids
+  security_group_ids = length(local.api_resources[each.key].vpc_link_v2.security_group_ids) > 0 ? (
+    local.api_resources[each.key].vpc_link_v2.security_group_ids
+  ) : [aws_security_group.vpc_link_v2[each.key].id]
 
   tags = each.value.tags
 }
@@ -209,8 +236,13 @@ resource "aws_api_gateway_integration" "this" {
     )
   )
 
+  # VPC link V2: connection_id es el VPC link (el de la ruta o el que crea la API) e integration_target el
+  # ARN del ALB o NLB. El uri (backend_url) define el header Host y el path que recibe el balanceador.
   connection_type = each.value.integration_type == "VPC_LINK" ? "VPC_LINK" : null
-  connection_id   = each.value.integration_type == "VPC_LINK" ? each.value.vpc_link_id : null
+  connection_id = each.value.integration_type == "VPC_LINK" ? (
+    each.value.vpc_link_id != "" ? each.value.vpc_link_id : aws_apigatewayv2_vpc_link.this[each.value.api_key].id
+  ) : null
+  integration_target = each.value.integration_type == "VPC_LINK" ? each.value.integration_target : null
 
   # Proxy passthrough: mapea el path capturado por {proxy+} hacia el backend.
   request_parameters = (
@@ -390,8 +422,22 @@ resource "aws_api_gateway_deployment" "this" {
       [for k, v in aws_api_gateway_resource.level_2 : v.id if startswith(k, "${each.key}:")],
       [for k, v in aws_api_gateway_resource.level_3 : v.id if startswith(k, "${each.key}:")],
       [for k, v in aws_api_gateway_resource.level_4 : v.id if startswith(k, "${each.key}:")],
-      [for k, v in aws_api_gateway_method.this : "${v.id}-${jsonencode(v.request_parameters)}" if startswith(k, "${each.key}:")],
-      [for k, v in aws_api_gateway_integration.this : "${v.id}-${v.uri}-${v.type}-${coalesce(v.connection_id, "none")}-${jsonencode(v.request_parameters)}" if startswith(k, "${each.key}:")],
+      [for k, v in aws_api_gateway_method.this : jsonencode({
+        id                 = v.id
+        authorization      = v.authorization
+        authorizer_id      = v.authorizer_id
+        api_key_required   = v.api_key_required
+        request_parameters = v.request_parameters
+      }) if startswith(k, "${each.key}:")],
+      # jsonencode acepta nulos: una ruta MOCK no tiene uri ni connection_id (en la rama de origen eso rompía el plan).
+      [for k, v in aws_api_gateway_integration.this : jsonencode({
+        id                 = v.id
+        uri                = v.uri
+        type               = v.type
+        connection_id      = v.connection_id
+        integration_target = v.integration_target
+        request_parameters = v.request_parameters
+      }) if startswith(k, "${each.key}:")],
       [for k, v in aws_api_gateway_authorizer.this : v.id if startswith(k, "${each.key}:")],
     ]))
   }

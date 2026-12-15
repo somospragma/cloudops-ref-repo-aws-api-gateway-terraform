@@ -5,6 +5,26 @@ Todos los cambios notables en este módulo serán documentados en este archivo.
 El formato está basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0] - 2026-12-10
+
+### Added
+- VPC link V2 (`aws_apigatewayv2_vpc_link`) por API, con security group de salida opcional (`vpc_link_v2`).
+- `integration_target` en las rutas `VPC_LINK`: integración privada directa con un ALB o NLB.
+- Outputs `vpc_link_v2_ids`, `vpc_link_v2_arns` y `vpc_link_v2_security_group_ids`.
+- Validaciones de las rutas `VPC_LINK` y de `vpc_link_v2`.
+- Pruebas con `terraform test` (`tests/vpc-link-v2.tftest.hcl`).
+
+### Changed
+- Parte de `feature/vpc-link-proxy-passthrough`: proxy passthrough para `{proxy+}` y redespliegue por atributos.
+- El disparador del despliegue incluye `integration_target`, `authorization`, `authorizer_id` y `api_key_required`.
+- AWS provider `>= 6.25.0` y Terraform `>= 1.5.0`.
+
+### Removed
+- VPC link V1 (`aws_api_gateway_vpc_link`, solo NLB) y la variable `vpc_link`.
+
+### Fixed
+- El disparador del despliegue de la rama de origen fallaba en el plan con rutas MOCK (`uri` nulo en una plantilla de texto).
+
 ## [1.0.0] - 2025-05-19
 
 ### Added

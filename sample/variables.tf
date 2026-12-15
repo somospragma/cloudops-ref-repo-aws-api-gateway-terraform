@@ -1,35 +1,19 @@
 ############################################################################
 # Variables del Ejemplo (PC-IAC-002)
 ############################################################################
-
 variable "client" {
   description = "Nombre del cliente"
   type        = string
-
-  validation {
-    condition     = length(var.client) > 0
-    error_message = "El cliente es requerido."
-  }
 }
 
 variable "project" {
   description = "Nombre del proyecto"
   type        = string
-
-  validation {
-    condition     = length(var.project) > 0
-    error_message = "El proyecto es requerido."
-  }
 }
 
 variable "environment" {
   description = "Ambiente de despliegue"
   type        = string
-
-  validation {
-    condition     = contains(["dev", "qa", "stg", "pdn", "prod"], var.environment)
-    error_message = "El ambiente debe ser uno de: dev, qa, stg, pdn, prod."
-  }
 }
 
 variable "region" {
@@ -38,35 +22,64 @@ variable "region" {
   default     = "us-east-1"
 }
 
+variable "account_id" {
+  description = "Cuenta donde se aplica. El provider rechaza credenciales de otra cuenta."
+  type        = string
+}
+
+variable "profile" {
+  description = "Profile de AWS CLI para prueba local. Vacío en pipeline."
+  type        = string
+  default     = ""
+}
+
 variable "deploy_role_arn" {
-  description = "ARN del rol para despliegue"
+  description = "Rol de despliegue que asume el pipeline. Vacío = no se asume rol."
   type        = string
-}
-
-variable "cognito_user_pool_name" {
-  description = "Nombre del Cognito User Pool"
-  type        = string
-}
-
-variable "lambda_auth_name" {
-  description = "Nombre de la Lambda de autenticación"
-  type        = string
-}
-
-variable "lambda_sync_name" {
-  description = "Nombre de la Lambda de sincronización"
-  type        = string
-}
-
-variable "lambda_webhook_name" {
-  description = "Nombre de la Lambda de webhook"
-  type        = string
+  default     = ""
 }
 
 variable "common_tags" {
-  description = "Tags comunes para todos los recursos"
+  description = "Etiquetas transversales de todo despliegue, aplicadas por default_tags del provider."
   type        = map(string)
-  default = {
-    ManagedBy = "Terraform"
+
+  validation {
+    condition = alltrue([
+      for k in ["client", "project", "environment", "owner", "territory", "country", "cost-center", "aws-apn-id", "service"] :
+      trimspace(lookup(var.common_tags, k, "")) != ""
+    ])
+    error_message = "common_tags debe traer, con valor: client, project, environment, owner, territory, country, cost-center, aws-apn-id y service."
   }
+  validation {
+    condition     = lookup(var.common_tags, "owner", "") == "people-dev" && lookup(var.common_tags, "aws-apn-id", "") == "cmjwdb4o8y3a47h4bkkgflol7"
+    error_message = "owner y aws-apn-id son fijos: owner = \"people-dev\" y aws-apn-id = \"cmjwdb4o8y3a47h4bkkgflol7\"."
+  }
+}
+
+############################################################################
+# Backend privado (lo entrega otra IaC: networking y la del servicio)
+############################################################################
+variable "vpc_id" {
+  description = "VPC del ALB privado."
+  type        = string
+}
+
+variable "vpc_link_subnet_ids" {
+  description = "Subredes privadas donde API Gateway crea las interfaces de red del VPC link V2."
+  type        = list(string)
+}
+
+variable "alb_arn" {
+  description = "ARN del ALB interno que recibe el tráfico."
+  type        = string
+}
+
+variable "alb_cidr_blocks" {
+  description = "CIDR de las subredes del ALB: hacia dónde sale el security group del VPC link."
+  type        = list(string)
+}
+
+variable "backend_url" {
+  description = "URL base del backend: define el header Host y el path que recibe el ALB (ej. http://api.interno.ejemplo.com)."
+  type        = string
 }

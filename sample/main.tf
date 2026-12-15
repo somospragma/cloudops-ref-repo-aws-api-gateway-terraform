@@ -1,141 +1,66 @@
 ############################################################################
-# Ejemplo de Uso del Módulo API Gateway (Terraform Nativo)
+# Ejemplo: REST API con VPC link V2 hacia un ALB privado
 ############################################################################
-
 module "api_gateway" {
   source = "../"
-
   providers = {
     aws.project = aws.principal
   }
 
-  # Variables de Gobernanza (PC-IAC-002)
   client      = var.client
   project     = var.project
   environment = var.environment
+  region      = var.region
 
-  # Configuración de APIs
   api_config = {
-    # ====================================================================
-    # API Hub - Ejemplo con API Key + Cognito
-    # ====================================================================
-    hub = {
-      description = "API Hub con autenticación mixta"
+    main = {
+      description = "REST API con integración privada a un ALB por VPC link V2"
       stage_name  = "v1"
 
-      # Authorizers
-      authorizers = {
-        cognito = {
-          type          = "COGNITO_USER_POOLS"
-          provider_arns = [data.aws_cognito_user_pools.main.arns[0]]
-        }
+      # VPC link V2 de la API, con su security group (salida hacia el ALB)
+      vpc_link_v2 = {
+        create             = true
+        subnet_ids         = var.vpc_link_subnet_ids
+        vpc_id             = var.vpc_id
+        egress_cidr_blocks = var.alb_cidr_blocks
+        egress_ports       = [80]
       }
 
-      # Rutas
       routes = {
-        # Solo API Key (sin Cognito) - para login
-        "/auth/login" = {
-          methods          = ["GET"]
-          integration_type = "LAMBDA"
-          lambda_arn       = data.aws_lambda_function.auth.arn
-          api_key_required = true
-          authorization    = "NONE"
-        }
-
-        # Solo API Key (sin Cognito) - para refresh
-        "/auth/refresh" = {
-          methods          = ["POST"]
-          integration_type = "LAMBDA"
-          lambda_arn       = data.aws_lambda_function.auth.arn
-          api_key_required = true
-          authorization    = "NONE"
-        }
-
-        # API Key + Cognito - para accounts
-        "/accounts" = {
-          methods          = ["GET"]
-          integration_type = "LAMBDA"
-          lambda_arn       = data.aws_lambda_function.sync.arn
-          api_key_required = true
-          authorization    = "COGNITO_USER_POOLS"
-          authorizer_key   = "cognito"
-        }
-
-        # API Key + Cognito - para sync
-        "/sync" = {
-          methods          = ["POST"]
-          integration_type = "LAMBDA"
-          lambda_arn       = data.aws_lambda_function.sync.arn
-          api_key_required = true
-          authorization    = "COGNITO_USER_POOLS"
-          authorizer_key   = "cognito"
-        }
-
-        # API Key + Cognito - para taxonomy
-        "/taxonomy" = {
-          methods          = ["GET"]
-          integration_type = "LAMBDA"
-          lambda_arn       = data.aws_lambda_function.sync.arn
-          api_key_required = true
-          authorization    = "COGNITO_USER_POOLS"
-          authorizer_key   = "cognito"
-        }
-
-        # API Key + Cognito - para config
-        "/config" = {
-          methods          = ["GET"]
-          integration_type = "LAMBDA"
-          lambda_arn       = data.aws_lambda_function.sync.arn
-          api_key_required = true
-          authorization    = "COGNITO_USER_POOLS"
-          authorizer_key   = "cognito"
-        }
-
-        # Solo API Key - health check
+        # Health del API Gateway: respuesta fija, sin backend
         "/health" = {
           methods          = ["GET"]
           integration_type = "MOCK"
           mock_status_code = 200
-          mock_response    = "{\"status\":\"healthy\"}"
+          mock_response    = "{\"status\":\"ok\"}"
           api_key_required = true
-          authorization    = "NONE"
-          cors_enabled     = true
+          authorization    = "AWS_IAM"
         }
-
-        # Solo API Key - webhook
-        "/webhook/github" = {
-          methods          = ["POST"]
-          integration_type = "LAMBDA"
-          lambda_arn       = data.aws_lambda_function.webhook.arn
-          api_key_required = true
-          authorization    = "NONE"
+        # Todo /api/... va al ALB privado; el sub-path se reenvía tal cual (proxy passthrough)
+        "/api/{proxy+}" = {
+          methods            = ["ANY"]
+          integration_type   = "VPC_LINK"
+          integration_target = var.alb_arn
+          backend_url        = "${var.backend_url}/api"
+          http_method        = "ANY"
+          api_key_required   = true
+          authorization      = "AWS_IAM"
         }
       }
 
-      # API Keys
       api_keys = {
-        hub = {
-          description  = "API Key principal para Hub"
-          rate_limit   = 100
-          burst_limit  = 50
-          quota_limit  = 10000
+        consumidor = {
+          description  = "Consumidor de ejemplo"
+          rate_limit   = 50
+          burst_limit  = 100
+          quota_limit  = 100000
           quota_period = "MONTH"
         }
       }
 
-      # CORS Global
-      cors = {
-        enabled         = true
-        allowed_origins = ["*"]
-        allowed_methods = ["GET", "POST", "PUT", "DELETE", "OPTIONS"]
-        allowed_headers = ["Content-Type", "Authorization", "X-Api-Key"]
-        max_age         = 86400
-      }
-
-      # Tags adicionales
-      additional_tags = {
-        Team = "CloudOps"
-      }
+      # Los logs de acceso del módulo crean el rol de CloudWatch de la CUENTA (aws_api_gateway_account),
+      # único por cuenta y región. Se dejan apagados en el ejemplo.
+      logs = { enabled = false }
     }
   }
 }

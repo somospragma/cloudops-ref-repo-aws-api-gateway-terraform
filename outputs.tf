@@ -106,19 +106,26 @@ output "usage_plan_ids" {
 }
 
 # ========================================================================
-# VPC LINKS
+# VPC LINKS V2
 # ========================================================================
-output "vpc_link_ids" {
-  description = "Mapa de IDs de VPC Links creados"
+output "vpc_link_v2_ids" {
+  description = "Mapa de IDs de los VPC links V2 creados, por API."
   value = {
-    for key, vpc_link in aws_api_gateway_vpc_link.this : key => vpc_link.id
+    for key, vpc_link in aws_apigatewayv2_vpc_link.this : key => vpc_link.id
   }
 }
 
-output "vpc_link_arns" {
-  description = "Mapa de ARNs de VPC Links creados"
+output "vpc_link_v2_arns" {
+  description = "Mapa de ARNs de los VPC links V2 creados, por API."
   value = {
-    for key, vpc_link in aws_api_gateway_vpc_link.this : key => vpc_link.arn
+    for key, vpc_link in aws_apigatewayv2_vpc_link.this : key => vpc_link.arn
+  }
+}
+
+output "vpc_link_v2_security_group_ids" {
+  description = "Security groups de cada VPC link V2, por API. El security group del ALB o NLB debe admitir entrada desde ellos."
+  value = {
+    for key, vpc_link in aws_apigatewayv2_vpc_link.this : key => vpc_link.security_group_ids
   }
 }
 

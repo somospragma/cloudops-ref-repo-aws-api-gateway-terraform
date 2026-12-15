@@ -108,9 +108,14 @@ variable "api_config" {
       # cloudops-ref-repo-aws-lambda-permission-terraform
       lambda_arn = optional(string, "") # ARN de la función Lambda
 
-      # Para VPC_LINK
-      backend_url = optional(string, "")
-      vpc_link_id = optional(string, "")
+      # Para VPC_LINK (VPC link V2 hacia un ALB o NLB privado)
+      # - integration_target: ARN del ALB o NLB al que va la petición (obligatorio).
+      # - backend_url: URL del backend; define el header Host y el path que recibe el balanceador
+      #   (ej. "http://api.interno.ejemplo.com/items"). Con {proxy+} se le agrega /{proxy}.
+      # - vpc_link_id: VPC link V2 existente. Vacío = el de la API (vpc_link_v2.create = true).
+      integration_target = optional(string, "")
+      backend_url        = optional(string, "")
+      vpc_link_id        = optional(string, "")
 
       # Para MOCK
       mock_status_code = optional(number, 200)
@@ -137,11 +142,19 @@ variable "api_config" {
       quota_period = optional(string, "MONTH") # DAY, WEEK, MONTH
     })), {})
 
-    # ========== VPC LINK (crear nuevo) ==========
-    vpc_link = optional(object({
+    # ========== VPC LINK V2 (crear nuevo) ==========
+    # Conecta API Gateway con un ALB o NLB privado de la VPC. Un VPC link V2 puede llegar a varios
+    # balanceadores de la misma VPC. Con create = false, cada ruta VPC_LINK indica vpc_link_id.
+    vpc_link_v2 = optional(object({
       create     = optional(bool, false)
       name       = optional(string, "")
-      target_arn = optional(string, "")
+      subnet_ids = optional(list(string), []) # subredes privadas donde API Gateway crea sus interfaces de red
+      # Security groups del VPC link. Vacío + create_security_group = true: el módulo crea uno.
+      security_group_ids    = optional(list(string), [])
+      create_security_group = optional(bool, true)
+      vpc_id                = optional(string, "")       # obligatorio si el módulo crea el security group
+      egress_cidr_blocks    = optional(list(string), []) # hacia dónde sale el VPC link (los balanceadores)
+      egress_ports          = optional(list(number), [80, 443])
     }), { create = false })
 
     # ========== CORS GLOBAL ==========
@@ -214,5 +227,53 @@ variable "api_config" {
       ])
     ])
     error_message = "integration_type debe ser LAMBDA, VPC_LINK, MOCK o HTTP."
+  }
+
+  # ========== VPC LINK V2 ==========
+  validation {
+    condition = alltrue(flatten([
+      for key, config in var.api_config : [
+        for route_path, route in config.routes :
+        route.integration_type != "VPC_LINK" || can(regex("^arn:aws[a-z-]*:elasticloadbalancing:[a-z0-9-]+:[0-9]{12}:loadbalancer/(app|net)/", route.integration_target))
+      ]
+    ]))
+    error_message = "Una ruta VPC_LINK necesita integration_target con el ARN de un ALB o NLB (arn:aws:elasticloadbalancing:<región>:<cuenta>:loadbalancer/app|net/...)."
+  }
+  validation {
+    condition = alltrue(flatten([
+      for key, config in var.api_config : [
+        for route_path, route in config.routes :
+        route.integration_type != "VPC_LINK" || can(regex("^https?://[^/\\s]+", route.backend_url))
+      ]
+    ]))
+    error_message = "Una ruta VPC_LINK necesita backend_url con http:// o https:// y el host que debe recibir el balanceador (ej. http://api.interno.ejemplo.com/items)."
+  }
+  validation {
+    condition = alltrue(flatten([
+      for key, config in var.api_config : [
+        for route_path, route in config.routes :
+        route.integration_type != "VPC_LINK" || route.vpc_link_id != "" || config.vpc_link_v2.create
+      ]
+    ]))
+    error_message = "Una ruta VPC_LINK necesita un VPC link V2: vpc_link_v2.create = true en la API, o vpc_link_id en la ruta."
+  }
+  validation {
+    condition = alltrue([
+      for key, config in var.api_config :
+      !config.vpc_link_v2.create || length(config.vpc_link_v2.subnet_ids) > 0
+    ])
+    error_message = "vpc_link_v2.create = true necesita subnet_ids (subredes privadas de la VPC de los balanceadores)."
+  }
+  validation {
+    condition = alltrue([
+      for key, config in var.api_config :
+      !config.vpc_link_v2.create || length(config.vpc_link_v2.security_group_ids) > 0 || (
+        config.vpc_link_v2.create_security_group &&
+        can(regex("^vpc-[0-9a-f]+$", config.vpc_link_v2.vpc_id)) &&
+        length(config.vpc_link_v2.egress_cidr_blocks) > 0 &&
+        alltrue([for c in config.vpc_link_v2.egress_cidr_blocks : can(cidrnetmask(c))])
+      )
+    ])
+    error_message = "vpc_link_v2.create = true necesita security_group_ids existentes, o create_security_group = true con vpc_id (vpc-...) y egress_cidr_blocks válidos (los CIDR de los balanceadores)."
   }
 }

@@ -2,16 +2,21 @@
 
 Módulo de Terraform para crear API Gateway REST APIs usando recursos nativos de Terraform (sin OpenAPI).
 
+> **v2.0.0** incluye el proxy passthrough y el redespliegue por atributos, y cambia VPC link V1 por VPC link V2.
+> Requiere **AWS provider >= 6.25.0**: el argumento `integration_target`, que lleva el ARN del ALB o NLB, existe
+> desde esa versión. Quien necesite VPC link V1 (solo NLB) debe quedarse en `?ref=v1.0.0`.
+
 ## Características Principales
 
 - ✅ **Terraform Nativo**: Usa recursos individuales (`aws_api_gateway_method`, `aws_api_gateway_integration`) en lugar de OpenAPI body
 - ✅ **API Key + Cognito**: Soporta combinación de `api_key_required = true` con `authorization = COGNITO_USER_POOLS` en el mismo endpoint
-- ✅ **Integraciones**: LAMBDA, VPC_LINK, MOCK, HTTP
+- ✅ **Integraciones**: LAMBDA, VPC_LINK (V2), MOCK, HTTP
 - ✅ **Autenticación**: NONE, COGNITO_USER_POOLS, CUSTOM (Lambda Authorizer), AWS_IAM
 - ✅ **API Keys y Usage Plans**: Configuración completa de throttling y quotas
 - ✅ **CORS**: Configurable global y por ruta
 - ✅ **Custom Domain**: Con certificados ACM
-- ✅ **VPC Link**: Crear nuevo o usar existente
+- ✅ **VPC Link V2**: integración privada directa con un ALB o NLB de la VPC (crear uno por API o usar uno existente). Sin VPC link V1
+- ✅ **Proxy passthrough**: las rutas `{proxy+}` de VPC_LINK y HTTP reenvían el sub-path al backend
 - ✅ **CloudWatch Access Logs**: Con retención configurable y KMS opcional
 - ✅ **WAF Integration**: Asociación con Web ACL existente
 - ✅ **Resource Policy**: Políticas de acceso configurables
@@ -206,28 +211,45 @@ api_config = {
 }
 ```
 
-### VPC Link
+### VPC Link V2 hacia un ALB privado
+
+Una REST API llega a un ALB (o NLB) interno sin exponerlo a internet ni poner un NLB en medio. El módulo crea el
+VPC link V2 de la API y un security group de solo salida hacia los balanceadores; el security group del ALB debe
+admitir entrada desde ese security group (output `vpc_link_v2_security_group_ids`).
 
 ```hcl
 api_config = {
-  backend = {
+  main = {
     stage_name = "v1"
-    
+
+    vpc_link_v2 = {
+      create             = true
+      subnet_ids         = ["subnet-aaa", "subnet-bbb"] # subredes privadas de la VPC del ALB
+      vpc_id             = "vpc-xxx"
+      egress_cidr_blocks = ["10.30.0.0/24", "10.30.1.0/24"] # CIDR de las subredes del ALB
+      egress_ports       = [80]
+      # o security_group_ids = ["sg-existente"] para no crear uno
+    }
+
     routes = {
       "/api/{proxy+}" = {
-        methods          = ["ANY"]
-        integration_type = "VPC_LINK"
-        backend_url      = "http://internal-nlb-xxx.elb.amazonaws.com/api/{proxy}"
-        vpc_link_id      = "abc123"
-        api_key_required = true
-        request_parameters = {
-          "method.request.path.proxy" = true
-        }
+        methods            = ["ANY"]
+        integration_type   = "VPC_LINK"
+        integration_target = "arn:aws:elasticloadbalancing:us-east-1:111122223333:loadbalancer/app/mi-alb/abc"
+        backend_url        = "http://api.interno.ejemplo.com/api" # header Host y path que recibe el ALB
+        http_method        = "ANY"
+        authorization      = "AWS_IAM"
+        api_key_required   = true
+        # vpc_link_id = "vl-existente" para usar un VPC link V2 compartido
       }
     }
   }
 }
 ```
+
+- `backend_url` no es a dónde se conecta API Gateway (eso es `integration_target`): define el header `Host` y el
+  path que recibe el balanceador. Con `{proxy+}` el módulo le agrega `/{proxy}`.
+- Con `https://`, el certificado del listener del ALB debe ser válido para el host de `backend_url`.
 
 ### Mock con CORS
 
@@ -356,6 +378,17 @@ api_config = {
 | `enabled` | Habilitar Resource Policy | bool | false |
 | `policy_document` | JSON policy (vacío = permisivo) | string | "" |
 
+### vpc_link_v2
+
+| Campo | Descripción | Default |
+|---|---|---|
+| `create` | Crea un VPC link V2 para la API | `false` |
+| `name` | Nombre; vacío = `{client}-{project}-{environment}-vpclink-<api>` | `""` |
+| `subnet_ids` | Subredes privadas del VPC link (obligatorio con `create`) | `[]` |
+| `security_group_ids` | Security groups existentes; vacío + `create_security_group` = el módulo crea uno | `[]` |
+| `create_security_group` | Crea el security group de salida | `true` |
+| `vpc_id`, `egress_cidr_blocks`, `egress_ports` | VPC, CIDR y puertos de salida del security group creado | `""`, `[]`, `[80, 443]` |
+
 ### routes (por ruta)
 
 | Atributo | Descripción | Tipo | Default |
@@ -366,8 +399,9 @@ api_config = {
 | `authorizer_key` | Key del authorizer en el mapa | string | "" |
 | `api_key_required` | Requiere API Key | bool | false |
 | `lambda_arn` | ARN de Lambda (si LAMBDA) | string | "" |
-| `backend_url` | URL backend (si VPC_LINK/HTTP) | string | "" |
-| `vpc_link_id` | ID de VPC Link | string | "" |
+| `backend_url` | URL del backend (VPC_LINK/HTTP). En VPC_LINK define el header Host y el path | string | "" |
+| `integration_target` | ARN del ALB o NLB (obligatorio en VPC_LINK) | string | "" |
+| `vpc_link_id` | VPC link V2 existente; vacío = el que crea la API | string | "" |
 | `cors_enabled` | Habilitar CORS para esta ruta | bool | false |
 
 ## Outputs
@@ -385,6 +419,8 @@ api_config = {
 | `log_group_arns` | ARNs de los Log Groups |
 | `log_group_names` | Nombres de los Log Groups |
 | `waf_associations` | Asociaciones WAF |
+| `vpc_link_v2_ids`, `vpc_link_v2_arns` | VPC links V2 creados, por API |
+| `vpc_link_v2_security_group_ids` | Security groups del VPC link V2: el del ALB debe admitir entrada desde ellos |
 | `apis` | Mapa consolidado |
 
 ## Permisos Lambda

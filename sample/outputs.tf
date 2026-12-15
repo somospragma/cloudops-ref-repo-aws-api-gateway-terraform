@@ -1,39 +1,27 @@
 ############################################################################
 # Outputs del Ejemplo (PC-IAC-007)
 ############################################################################
-
-output "api_invoke_url" {
-  description = "URL de invocación de la API Hub"
-  value       = module.api_gateway.invoke_urls["hub"]
+output "invoke_url" {
+  description = "URL base de la API"
+  value       = module.api_gateway.invoke_urls["main"]
 }
 
-output "api_id" {
-  description = "ID de la API Hub"
-  value       = module.api_gateway.rest_api_ids["hub"]
+output "rest_api_id" {
+  description = "ID de la REST API"
+  value       = module.api_gateway.rest_api_ids["main"]
+}
+
+output "vpc_link_v2_id" {
+  description = "ID del VPC link V2"
+  value       = module.api_gateway.vpc_link_v2_ids["main"]
+}
+
+output "vpc_link_v2_security_group_ids" {
+  description = "Security groups del VPC link V2. El security group del ALB debe admitir entrada desde ellos."
+  value       = module.api_gateway.vpc_link_v2_security_group_ids["main"]
 }
 
 output "api_key_id" {
-  description = "ID de la API Key"
-  value       = module.api_gateway.api_key_ids["hub:hub"]
-}
-
-output "api_key_value" {
-  description = "Valor de la API Key (sensible)"
-  value       = module.api_gateway.api_key_values["hub:hub"]
-  sensitive   = true
-}
-
-output "usage_plan_id" {
-  description = "ID del Usage Plan"
-  value       = module.api_gateway.usage_plan_ids["hub:hub"]
-}
-
-output "authorizer_id" {
-  description = "ID del Authorizer Cognito"
-  value       = module.api_gateway.authorizer_ids["hub:cognito"]
-}
-
-output "consolidated_api_info" {
-  description = "Información consolidada de la API"
-  value       = module.api_gateway.apis["hub"]
+  description = "ID de la API key. Valor: aws apigateway get-api-key --api-key <id> --include-value"
+  value       = module.api_gateway.api_key_ids["main:consumidor"]
 }

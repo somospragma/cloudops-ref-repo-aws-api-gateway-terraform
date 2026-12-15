@@ -59,8 +59,8 @@ locals {
       # Resource Policy
       resource_policy = config.resource_policy
 
-      # VPC Link
-      vpc_link = config.vpc_link
+      # VPC Link V2
+      vpc_link_v2 = config.vpc_link_v2
 
       # Authorizers
       authorizers = config.authorizers
@@ -96,6 +96,7 @@ locals {
         lambda_arn         = route.lambda_arn
         backend_url        = route.backend_url
         vpc_link_id        = route.vpc_link_id
+        integration_target = route.integration_target
         mock_status_code   = route.mock_status_code
         mock_response      = route.mock_response
         http_url           = route.http_url
@@ -132,6 +133,7 @@ locals {
         lambda_arn              = route.lambda_arn
         backend_url             = route.backend_url
         vpc_link_id             = route.vpc_link_id
+        integration_target      = route.integration_target
         mock_status_code        = route.mock_status_code
         mock_response           = route.mock_response
         http_url                = route.http_url
@@ -198,14 +200,39 @@ locals {
   }
 
   # ========================================================================
-  # 7. VPC LINKS A CREAR
+  # 7. VPC LINKS V2 A CREAR (uno por API con vpc_link_v2.create = true)
   # ========================================================================
-  vpc_links_to_create = {
+  vpc_links_v2_to_create = {
     for api_key, api in local.api_resources : api_key => {
-      name       = api.vpc_link.name != "" ? api.vpc_link.name : "${local.governance_prefix}-vpclink-${api_key}"
-      target_arn = api.vpc_link.target_arn
-      tags       = api.tags
-    } if api.vpc_link.create
+      name       = api.vpc_link_v2.name != "" ? api.vpc_link_v2.name : "${local.governance_prefix}-vpclink-${api_key}"
+      subnet_ids = api.vpc_link_v2.subnet_ids
+      tags       = merge(api.tags, { Name = api.vpc_link_v2.name != "" ? api.vpc_link_v2.name : "${local.governance_prefix}-vpclink-${api_key}" })
+    } if api.vpc_link_v2.create
+  }
+
+  # Security group que crea el módulo para el VPC link V2 (si no se pasan security_group_ids).
+  vpc_link_v2_security_groups = {
+    for api_key, api in local.api_resources : api_key => {
+      name               = "${local.governance_prefix}-sg-vpclink-${api_key}"
+      vpc_id             = api.vpc_link_v2.vpc_id
+      egress_cidr_blocks = api.vpc_link_v2.egress_cidr_blocks
+      egress_ports       = api.vpc_link_v2.egress_ports
+      tags               = merge(api.tags, { Name = "${local.governance_prefix}-sg-vpclink-${api_key}" })
+    } if api.vpc_link_v2.create && length(api.vpc_link_v2.security_group_ids) == 0 && api.vpc_link_v2.create_security_group
+  }
+
+  # Una regla de salida por API, puerto y CIDR, para el security group del VPC link V2.
+  vpc_link_v2_egress_rules = {
+    for rule in flatten([
+      for api_key, sg in local.vpc_link_v2_security_groups : [
+        for pair in setproduct(sg.egress_ports, sg.egress_cidr_blocks) : {
+          key     = "${api_key}:${pair[0]}:${pair[1]}"
+          api_key = api_key
+          port    = pair[0]
+          cidr    = pair[1]
+        }
+      ]
+    ]) : rule.key => rule
   }
 
   # ========================================================================
