@@ -128,9 +128,26 @@ variable "api_config" {
       # Request parameters (path variables)
       request_parameters = optional(map(bool), {})
 
+      # Parámetros de la petición de integración (mapeo hacia el backend). Clave y valor como en API Gateway:
+      #   "integration.request.header.X-User-Id" = "context.authorizer.userId"
+      #   "integration.request.header.X-Fixed"   = "'valor-fijo'"
+      # Valores admitidos: context.*, stageVariables.*, method.request.* o literal entre comillas simples.
+      # Se combinan con el mapeo automático de {proxy+}. Al mapear un header, el valor del cliente se sobrescribe.
+      integration_request_parameters = optional(map(string), {})
+
       # CORS por ruta
       cors_enabled = optional(bool, false)
     }))
+
+    # ========== GATEWAY RESPONSES ==========
+    # Personaliza las respuestas de error propias de API Gateway (401, 403, 404, 429, 500, 504...).
+    # La clave es el response_type (ej. UNAUTHORIZED, ACCESS_DENIED, MISSING_AUTHENTICATION_TOKEN,
+    # THROTTLED, REQUEST_TOO_LARGE, INTEGRATION_TIMEOUT, DEFAULT_5XX).
+    gateway_responses = optional(map(object({
+      status_code         = optional(string, null)
+      response_templates  = optional(map(string), {})
+      response_parameters = optional(map(string), {})
+    })), {})
 
     # ========== API KEYS Y USAGE PLANS ==========
     api_keys = optional(map(object({
@@ -227,6 +244,34 @@ variable "api_config" {
       ])
     ])
     error_message = "integration_type debe ser LAMBDA, VPC_LINK, MOCK o HTTP."
+  }
+
+  validation {
+    condition = alltrue(flatten([
+      for key, config in var.api_config : [
+        for route_path, route in config.routes : [
+          for k in keys(route.integration_request_parameters) :
+          can(regex("^integration\\.request\\.(header|querystring|path)\\.[^.\\s]+$", k))
+        ]
+      ]
+    ]))
+    error_message = "Las claves de integration_request_parameters deben ser integration.request.header.<n>, integration.request.querystring.<n> o integration.request.path.<n>."
+  }
+
+  validation {
+    condition = alltrue(flatten([
+      for key, config in var.api_config : [
+        for response_type, response in config.gateway_responses :
+        contains([
+          "ACCESS_DENIED", "API_CONFIGURATION_ERROR", "AUTHORIZER_CONFIGURATION_ERROR", "AUTHORIZER_FAILURE",
+          "BAD_REQUEST_PARAMETERS", "BAD_REQUEST_BODY", "DEFAULT_4XX", "DEFAULT_5XX", "EXPIRED_TOKEN",
+          "INTEGRATION_FAILURE", "INTEGRATION_TIMEOUT", "INVALID_API_KEY", "INVALID_SIGNATURE",
+          "MISSING_AUTHENTICATION_TOKEN", "QUOTA_EXCEEDED", "REQUEST_TOO_LARGE", "RESOURCE_NOT_FOUND",
+          "THROTTLED", "UNAUTHORIZED", "UNSUPPORTED_MEDIA_TYPE", "WAF_FILTERED"
+        ], response_type)
+      ]
+    ]))
+    error_message = "La clave de gateway_responses debe ser un response_type válido de API Gateway (ej. UNAUTHORIZED, ACCESS_DENIED, THROTTLED, DEFAULT_5XX)."
   }
 
   # ========== VPC LINK V2 ==========
