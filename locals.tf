@@ -71,6 +71,9 @@ locals {
       # API Keys
       api_keys = config.api_keys
 
+      # Gateway responses
+      gateway_responses = config.gateway_responses
+
       # Tags (PC-IAC-004)
       tags = merge(
         { Name = "${local.governance_prefix}-api-${key}" },
@@ -102,6 +105,7 @@ locals {
         http_url           = route.http_url
         http_method        = route.http_method
         request_parameters = route.request_parameters
+        integration_request_parameters = route.integration_request_parameters
         cors_enabled       = route.cors_enabled
         cors_config        = api.cors
       }
@@ -139,6 +143,7 @@ locals {
         http_url                = route.http_url
         http_method_integration = route.http_method
         request_parameters      = route.request_parameters
+        integration_request_parameters = route.integration_request_parameters
         # Calcular depth del path para lookup de recursos
         path_depth = length(split("/", trimprefix(route.route_path, "/"))) - 1
       }
@@ -147,8 +152,28 @@ locals {
 
   # Mapa de métodos para for_each
   methods_map = {
-    for method in local.methods_flat : method.method_key => method
+    for method in local.methods_flat : method.method_key => merge(method, {
+      # Parámetros de la petición de integración: mapeo automático de {proxy+} + los definidos por el consumidor
+      integration_params = merge(
+        contains(["VPC_LINK", "HTTP"], method.integration_type) && strcontains(method.route_path, "{proxy+}")
+        ? { "integration.request.path.proxy" = "method.request.path.proxy" } : {},
+        method.integration_request_parameters
+      )
+    })
   }
+
+  # ========================================================================
+  # 4b. GATEWAY RESPONSES
+  # ========================================================================
+  gateway_responses_map = merge([
+    for api_key, api in local.api_resources : {
+      for response_type, response in api.gateway_responses :
+      "${api_key}:${response_type}" => merge(response, {
+        api_key       = api_key
+        response_type = response_type
+      })
+    }
+  ]...)
 
   # ========================================================================
   # 5. FLATTEN DE AUTHORIZERS

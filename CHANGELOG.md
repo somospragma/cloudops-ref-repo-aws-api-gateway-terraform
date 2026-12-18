@@ -5,6 +5,15 @@ Todos los cambios notables en este módulo serán documentados en este archivo.
 El formato está basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0] - 2026-12-16
+### Added
+- `integration_request_parameters` por ruta: mapeo de headers, querystring y path hacia el backend (ej. desde `context.authorizer.*`). Se combina con el mapeo de `{proxy+}`.
+- `gateway_responses` por API: `aws_api_gateway_gateway_response` por `response_type`, con `status_code`, `response_templates` y `response_parameters`.
+- Validaciones de las claves de `integration_request_parameters` y del `response_type`.
+- Los cambios en gateway responses disparan un nuevo deployment.
+- Pruebas en `tests/integration-params-gateway-responses.tftest.hcl`.
+### Compatibility
+- Compatible hacia atrás: los campos nuevos son opcionales.
 ## [2.0.0] - 2026-12-10
 
 ### Added

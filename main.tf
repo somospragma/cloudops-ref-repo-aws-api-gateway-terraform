@@ -245,11 +245,8 @@ resource "aws_api_gateway_integration" "this" {
   integration_target = each.value.integration_type == "VPC_LINK" ? each.value.integration_target : null
 
   # Proxy passthrough: mapea el path capturado por {proxy+} hacia el backend.
-  request_parameters = (
-    contains(["VPC_LINK", "HTTP"], each.value.integration_type) && strcontains(each.value.route_path, "{proxy+}")
-    ? { "integration.request.path.proxy" = "method.request.path.proxy" }
-    : null
-  )
+  # Se combina con integration_request_parameters (ej. headers desde context.authorizer.*).
+  request_parameters = length(each.value.integration_params) > 0 ? each.value.integration_params : null
 
   request_templates = each.value.integration_type == "MOCK" ? {
     "application/json" = "{\"statusCode\": ${each.value.mock_status_code}}"
@@ -403,6 +400,21 @@ resource "aws_api_gateway_integration_response" "cors" {
 }
 
 # ========================================================================
+# GATEWAY RESPONSES (respuestas de error propias de API Gateway)
+# ========================================================================
+resource "aws_api_gateway_gateway_response" "this" {
+  provider = aws.project
+  for_each = local.gateway_responses_map
+
+  rest_api_id   = aws_api_gateway_rest_api.this[each.value.api_key].id
+  response_type = each.value.response_type
+  status_code   = each.value.status_code
+
+  response_templates  = length(each.value.response_templates) > 0 ? each.value.response_templates : null
+  response_parameters = length(each.value.response_parameters) > 0 ? each.value.response_parameters : null
+}
+
+# ========================================================================
 # DEPLOYMENT
 # ========================================================================
 resource "aws_api_gateway_deployment" "this" {
@@ -439,6 +451,12 @@ resource "aws_api_gateway_deployment" "this" {
         request_parameters = v.request_parameters
       }) if startswith(k, "${each.key}:")],
       [for k, v in aws_api_gateway_authorizer.this : v.id if startswith(k, "${each.key}:")],
+      [for k, v in aws_api_gateway_gateway_response.this : jsonencode({
+        id                  = v.id
+        status_code         = v.status_code
+        response_templates  = v.response_templates
+        response_parameters = v.response_parameters
+      }) if startswith(k, "${each.key}:")],
     ]))
   }
 

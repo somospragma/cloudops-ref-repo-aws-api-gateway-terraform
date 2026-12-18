@@ -403,6 +403,43 @@ api_config = {
 | `integration_target` | ARN del ALB o NLB (obligatorio en VPC_LINK) | string | "" |
 | `vpc_link_id` | VPC link V2 existente; vacío = el que crea la API | string | "" |
 | `cors_enabled` | Habilitar CORS para esta ruta | bool | false |
+| `integration_request_parameters` | Mapeo hacia el backend, ej. `"integration.request.header.X-User-Id" = "context.authorizer.userId"`. Se combina con el mapeo de `{proxy+}` | map(string) | {} |
+
+### Mapeo de headers hacia el backend
+
+```hcl
+routes = {
+  "/api/{proxy+}" = {
+    methods            = ["ANY"]
+    integration_type   = "VPC_LINK"
+    integration_target = var.alb_arn
+    backend_url        = "http://${var.alb_dns}:8081/api"
+    authorization      = "CUSTOM"
+    authorizer_key     = "lambda"
+    integration_request_parameters = {
+      "integration.request.header.X-User-Id" = "context.authorizer.userId"
+      "integration.request.header.X-Source"  = "'api-gateway'" # literal entre comillas simples
+    }
+  }
+}
+```
+
+Al mapear un header, API Gateway sobrescribe el que envíe el cliente, así el backend puede confiar en el valor. El valor de `context.authorizer.*` solo existe si la Lambda authorizer lo devuelve en el `context` de su respuesta.
+
+### gateway_responses (por API)
+
+La clave es el `response_type` de API Gateway (`UNAUTHORIZED`, `ACCESS_DENIED`, `THROTTLED`, `DEFAULT_5XX`, ...).
+
+```hcl
+gateway_responses = {
+  UNAUTHORIZED = {
+    status_code        = "401"
+    response_templates = { "application/problem+json" = "{\"type\":\"GW-401-UNAUTHORIZED\",\"status\":401}" }
+  }
+}
+```
+
+Los cambios en `gateway_responses` disparan un nuevo deployment.
 
 ## Outputs
 
