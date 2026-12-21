@@ -5,6 +5,13 @@ Todos los cambios notables en este módulo serán documentados en este archivo.
 El formato está basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.0] - 2026-12-18
+### Added
+- `create_custom_domain` por API (por defecto `true`). Con `false` el módulo crea solo el mapeo (`aws_api_gateway_base_path_mapping`) sobre un nombre de dominio que ya existe, sin necesitar `certificate_arn`. Permite que varias APIs compartan un mismo dominio con distinto `base_path`.
+- Output `base_path_mappings`.
+- Pruebas en `tests/shared-custom-domain.tftest.hcl`, incluida la que garantiza el comportamiento anterior por defecto.
+### Compatibility
+- Compatible hacia atrás: sin el campo nuevo se crea el dominio y el mapeo juntos, como en 2.1.0.
 ## [2.1.0] - 2026-12-16
 ### Added
 - `integration_request_parameters` por ruta: mapeo de headers, querystring y path hacia el backend (ej. desde `context.authorizer.*`). Se combina con el mapeo de `{proxy+}`.

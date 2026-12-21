@@ -441,6 +441,18 @@ gateway_responses = {
 
 Los cambios en `gateway_responses` disparan un nuevo deployment.
 
+### Dominio propio compartido por varias APIs
+
+El nombre de dominio de API Gateway se registra **una sola vez** por región y cuenta. Con `custom_domain_name` y `certificate_arn` el módulo lo crea junto con el mapeo, pensado para una API con su propio dominio. Si varias APIs usan el mismo nombre, el dominio lo crea otro repo y cada API pone `create_custom_domain = false`:
+
+```hcl
+custom_domain_name   = "si-dev.pragma.com.co"
+create_custom_domain = false   # el dominio ya existe; solo se crea el mapeo
+base_path            = "customers-fronts"
+```
+
+Detrás de un dominio propio, el base path y el stage no forman parte de la ruta que recibe la API: con `base_path = "customers-fronts"` la petición `/customers-fronts/v1/items` llega a la API como `/v1/items`.
+
 ## Outputs
 
 | Output | Descripción |

@@ -654,7 +654,7 @@ resource "aws_api_gateway_domain_name" "this" {
   provider = aws.project
   for_each = {
     for key, api in local.api_resources : key => api
-    if api.custom_domain_name != "" && api.certificate_arn != ""
+    if api.custom_domain_name != "" && api.certificate_arn != "" && api.create_custom_domain
   }
 
   domain_name              = each.value.custom_domain_name
@@ -673,14 +673,15 @@ resource "aws_api_gateway_domain_name" "this" {
 # ========================================================================
 resource "aws_api_gateway_base_path_mapping" "this" {
   provider = aws.project
+  # Con create_custom_domain = false el dominio existe fuera de este modulo y no hace falta certificado.
   for_each = {
     for key, api in local.api_resources : key => api
-    if api.custom_domain_name != "" && api.certificate_arn != ""
+    if api.custom_domain_name != "" && (api.create_custom_domain ? api.certificate_arn != "" : true)
   }
 
   api_id      = aws_api_gateway_rest_api.this[each.key].id
   stage_name  = aws_api_gateway_stage.this[each.key].stage_name
-  domain_name = aws_api_gateway_domain_name.this[each.key].domain_name
+  domain_name = try(aws_api_gateway_domain_name.this[each.key].domain_name, each.value.custom_domain_name)
   base_path   = each.value.base_path != "" ? each.value.base_path : null
 }
 
