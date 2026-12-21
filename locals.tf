@@ -46,6 +46,7 @@ locals {
       custom_domain_name = config.custom_domain_name
       certificate_arn    = config.certificate_arn
       base_path          = config.base_path
+      create_custom_domain = config.create_custom_domain
 
       # CORS global
       cors = config.cors

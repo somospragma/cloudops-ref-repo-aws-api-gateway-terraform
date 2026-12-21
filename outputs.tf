@@ -145,6 +145,17 @@ output "custom_domain_names" {
   }
 }
 
+output "base_path_mappings" {
+  description = "Mapeos de base path creados: dominio, base path y stage por API"
+  value = {
+    for key, mapping in aws_api_gateway_base_path_mapping.this : key => {
+      domain_name = mapping.domain_name
+      base_path   = mapping.base_path
+      stage_name  = mapping.stage_name
+    }
+  }
+}
+
 # ========================================================================
 # RECURSOS (para referencia) - 5 niveles
 # ========================================================================

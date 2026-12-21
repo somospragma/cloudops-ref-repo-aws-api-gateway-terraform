@@ -187,6 +187,10 @@ variable "api_config" {
     custom_domain_name = optional(string, "")
     certificate_arn    = optional(string, "")
     base_path          = optional(string, "")
+    # true (por defecto): el módulo crea el nombre de dominio con su certificado y el mapeo.
+    # false: el dominio ya existe (lo registró otro repo) y el módulo crea solo el mapeo de esta API;
+    # no necesita certificate_arn. Permite que varias APIs compartan un mismo nombre con distinto base_path.
+    create_custom_domain = optional(bool, true)
 
     # ========== CLOUDWATCH LOGS ==========
     logs = optional(object({
